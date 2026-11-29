@@ -15,3 +15,6 @@ object Catalog {
     fun filter(all: List<AI>, query: String, group: String): List<AI> =
         all.filter { (group == "All" || it.group == group) && it.name.contains(query.trim(), ignoreCase = true) }
 }
+
+/** AIs that plug into NeedsMe with MCP (a private link). Listed together, but they open like any other AI. */
+val MCP_IDS = listOf("polar", "claude", "claudecode", "chatgpt", "codex", "gemini", "grok", "perplexity", "mistral", "copilot", "copilotgh", "cursor", "opencode", "devin")

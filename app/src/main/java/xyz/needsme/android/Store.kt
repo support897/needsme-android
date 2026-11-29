@@ -39,6 +39,9 @@ class Store(ctx: Context) {
     /** Removed account ids with the time they were removed, so a removal reaches every device. */
     fun gone(): Map<String, Long> = try { val o = JSONObject(sp.getString("gone", "{}") ?: "{}"); o.keys().asSequence().associateWith { o.getLong(it) } } catch (e: Exception) { emptyMap() }
     fun setGone(m: Map<String, Long>) { sp.edit().putString("gone", JSONObject(m).toString()).apply() }
+    /** Archived accounts: hidden on this phone, nothing deleted. */
+    fun archived(): Set<String> = (sp.getString("archived", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
+    fun setArchived(id: String, on: Boolean) { val n = if (on) archived() + id else archived() - id; sp.edit().putString("archived", n.joinToString(",")).apply() }
     fun setTabs(ids: List<String>) { openTabs = ids; sp.edit().putString("tabs", ids.joinToString(",")).apply() }
     fun account(id: String) = accounts.firstOrNull { it.id == id }
     fun clear() { accounts = emptyList(); openTabs = emptyList(); sp.edit().clear().apply() }

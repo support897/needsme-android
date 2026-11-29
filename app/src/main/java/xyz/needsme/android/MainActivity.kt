@@ -88,6 +88,7 @@ fun Hub(act: MainActivity, user: User) {
     var editing by remember { mutableStateOf<Account?>(null) }
     var adding by remember { mutableStateOf<AI?>(null) }
     var settings by remember { mutableStateOf(false) }
+    var archivedIds by remember { mutableStateOf(store.archived()) }
     var syncMsg by remember { mutableStateOf("Not synced yet") }
     var photoV by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -138,6 +139,7 @@ fun Hub(act: MainActivity, user: User) {
         tabs = tabs - id; store.setTabs(tabs); webs.remove(id)?.web?.destroy()
         if (current == id) current = tabs.lastOrNull()
     }
+    fun archive(id: String, on: Boolean) { store.setArchived(id, on); archivedIds = store.archived(); if (on) close(id) }
     LaunchedEffect(user.uid) { sharedSync() } // sync on open and sign-in; changes sync from persist(). No constant checking.
     LaunchedEffect(act.openAcct.value, accounts) { act.openAcct.value?.let { id -> if (accounts.any { it.id == id }) { open(id); act.openAcct.value = null } } }
     var chatsTick by remember { mutableStateOf(0) }
@@ -154,7 +156,7 @@ fun Hub(act: MainActivity, user: User) {
         TabStrip(accounts, tabs, current, onHome = { current = null }, onTab = { current = it }, onClose = ::close, onAdd = { picker = true }, onSwitch = ::open, onAnother = { a -> adding = AI(a.aiId, a.aiName, a.url, "") })
         Box(Modifier.weight(1f)) {
             val cur = current?.let { store.account(it) ?: accounts.firstOrNull { a -> a.id == it } }
-            if (cur == null) Home(all, accounts, user, chatsTick, onChat = { id, href -> open(id); webs[id]?.web?.loadUrl(href) }, onOpen = ::open,
+            if (cur == null) Home(all, accounts.filter { it.id !in archivedIds }, user, chatsTick, onChat = { id, href -> open(id); webs[id]?.web?.loadUrl(href) }, onOpen = ::open,
                 onPick = { ai -> val ex = accounts.firstOrNull { it.aiId == ai.id }; if (ex != null) open(ex.id) else adding = ai },
                 onAddAccount = { adding = it }, onEdit = { editing = it }, onSettings = { settings = true })
             else {
@@ -169,10 +171,11 @@ fun Hub(act: MainActivity, user: User) {
             }
         }
     }
-    if (picker) PickerDialog(all, accounts, onDismiss = { picker = false },
+    if (picker) PickerDialog(all, accounts.filter { it.id !in archivedIds }, archived = accounts.filter { it.id in archivedIds }, onRestore = { archive(it, false) }, onDismiss = { picker = false },
         onAi = { ai -> picker = false; adding = ai }, onAccount = { picker = false; open(it) })
     editing?.let { a -> AccountDialog(title = if (a.setup) "Make it yours: ${a.title}" else "Edit ${a.title}", initial = a, onDismiss = { editing = null },
         onSave = { n -> editing = null; val fin = n.copy(setup = a.setup); persist(accounts.map { if (it.id == n.id) fin else it }); if (false) { Notify.ask(act); Notify.post(act, fin, Notify.titleOf(fin), "Alerts are on. Tap an alert to jump back to this account.") } },
+        onArchive = { editing = null; archive(a.id, true) },
         onDelete = { editing = null; close(a.id); Profiles.delete(a.profile); persist(accounts.filter { it.id != a.id }) }) }
     if (settings) SettingsDialog(user, syncMsg, onDismiss = { settings = false }, onLogout = {
         settings = false; accounts.forEach { Profiles.delete(it.profile) }; store.clear(); webs.values.forEach { it.web.destroy() }; act.logout {}
@@ -296,7 +299,7 @@ fun Home(all: List<AI>, accounts: List<Account>, user: User, tick: Int = 0, onCh
 }
 
 @Composable
-fun PickerDialog(all: List<AI>, accounts: List<Account>, onDismiss: () -> Unit, onAi: (AI) -> Unit, onAccount: (String) -> Unit = {}) {
+fun PickerDialog(all: List<AI>, accounts: List<Account>, onDismiss: () -> Unit, onAi: (AI) -> Unit, onAccount: (String) -> Unit = {}, archived: List<Account> = emptyList(), onRestore: (String) -> Unit = {}) {
     var q by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = Loam) } }, title = { Text("Open an AI") }, text = {
         Column {
@@ -309,7 +312,20 @@ fun PickerDialog(all: List<AI>, accounts: List<Account>, onDismiss: () -> Unit, 
                         Avatar(a, 32.dp); Column(Modifier.weight(1f).padding(start = 10.dp)) { Text(a.title, color = Loam); Text(a.aiName, color = Muted, fontSize = 11.sp) } } }
                     item { Text("Not logged in yet", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
                 }
-                items(Catalog.filter(all, q, "All").filter { ai -> accounts.none { it.aiId == ai.id } }) { ai ->
+                val mcp = MCP_IDS.mapNotNull { id -> all.firstOrNull { it.id == id } }.filter { q.isBlank() || it.name.contains(q, true) }
+                if (mcp.isNotEmpty()) {
+                    item { Text("MCP (connect with a link)", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
+                    items(mcp) { ai -> Row(Modifier.fillMaxWidth().clickable { onAi(ai) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(ai.name, Modifier.weight(1f), color = Loam)
+                        val n = accounts.count { it.aiId == ai.id }; if (n > 0) Text("$n  ", color = Muted)
+                        Text("MCP", color = Loam, fontSize = 10.sp, modifier = Modifier.background(Sprout, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) } }
+                }
+                if (archived.isNotEmpty() && q.isBlank()) {
+                    item { Text("Archived", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
+                    items(archived) { a -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(a.title, Modifier.weight(1f), color = Loam); TextButton(onClick = { onRestore(a.id) }) { Text("Restore", color = Loam) } } }
+                }
+                items(Catalog.filter(all, q, "All").filter { ai -> ai.id !in MCP_IDS && accounts.none { it.aiId == ai.id } }) { ai ->
                     Row(Modifier.fillMaxWidth().clickable { onAi(ai) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(ai.name, Modifier.weight(1f), color = Loam)
                         val n = accounts.count { it.aiId == ai.id }; if (n > 0) Text("$n", color = Muted)
@@ -324,7 +340,7 @@ private val COLORS = listOf(0xA8C256L, 0x16120EL, 0xF0EAE0L, 0xE5484DL, 0xF5A524
 private val QUICK = listOf("\uD83D\uDE00", "\uD83D\uDCA1", "\uD83D\uDE80", "\uD83C\uDF31", "\uD83D\uDCBC", "\uD83C\uDFE0", "\uD83C\uDFA8", "\uD83D\uDCDA", "\u2B50", "\uD83D\uDD25")
 
 @Composable
-fun AccountDialog(title: String, initial: Account, onDismiss: () -> Unit, onSave: (Account) -> Unit, onDelete: (() -> Unit)?, onPhoto: () -> Unit = {}) {
+fun AccountDialog(title: String, initial: Account, onDismiss: () -> Unit, onSave: (Account) -> Unit, onDelete: (() -> Unit)?, onPhoto: () -> Unit = {}, onArchive: (() -> Unit)? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var color by remember { mutableStateOf(initial.color) }
     var pv by remember { mutableStateOf(0) }
@@ -336,7 +352,7 @@ fun AccountDialog(title: String, initial: Account, onDismiss: () -> Unit, onSave
     var use by remember { mutableStateOf(initial.use) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
         confirmButton = { TextButton(onClick = { onSave(initial.copy(nickname = nick.trim(), emoji = emoji.trim(), note = note.trim(), color = color, nf = nf, use = use)) }) { Text("Save", color = Loam) } },
-        dismissButton = { Row { if (onDelete != null) TextButton(onClick = onDelete) { Text("Remove", color = Color(0xFFB3261E)) }; TextButton(onClick = onDismiss) { Text("Cancel", color = Loam) } } },
+        dismissButton = { Row { if (onArchive != null) TextButton(onClick = onArchive) { Text("Archive", color = Loam) }; if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete", color = Color(0xFFB3261E)) }; TextButton(onClick = onDismiss) { Text("Cancel", color = Loam) } } },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(nick, { nick = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Nickname (like Work or Personal)") })
             Text("Pick an emoji", color = Muted, fontSize = 12.sp)
