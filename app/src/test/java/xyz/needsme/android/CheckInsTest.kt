@@ -14,3 +14,10 @@ class CheckInsTest {
         assertEquals(23L * 3600000L, CheckIns.delayTo(9, c))
     }
 }
+
+class McpPromptTest {
+    @Test fun promptHasLinkAndToken() {
+        val p = Bridge.mcpPrompt("nm_abc")
+        org.junit.Assert.assertTrue(p.contains("/mcp") && p.contains("Bearer nm_abc") && p.contains("report_update"))
+    }
+}

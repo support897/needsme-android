@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private val userState = mutableStateOf<User?>(null)
     private val checking = mutableStateOf(true)
     val openAcct = mutableStateOf<String?>(null)
+    val openAiName = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,7 +58,7 @@ class MainActivity : ComponentActivity() {
         } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleLink(intent) }
-    private fun handleLink(i: Intent?) { i?.data?.let { if (it.scheme == "needsme") auth.finish(it) }; i?.getStringExtra("acct")?.let { openAcct.value = it } }
+    private fun handleLink(i: Intent?) { i?.data?.let { if (it.scheme == "needsme") auth.finish(it) }; i?.getStringExtra("acct")?.let { openAcct.value = it }; i?.getStringExtra("aiName")?.takeIf { it.isNotBlank() }?.let { openAiName.value = it } }
     override fun onResume() { super.onResume(); auth.start() }
     override fun onPause() { super.onPause(); auth.stop() }
     fun logout(done: () -> Unit) { userState.value = null; auth.logout(done) }
@@ -141,6 +142,7 @@ fun Hub(act: MainActivity, user: User) {
     }
     fun archive(id: String, on: Boolean) { store.setArchived(id, on); archivedIds = store.archived(); if (on) close(id) }
     LaunchedEffect(user.uid) { sharedSync() } // sync on open and sign-in; changes sync from persist(). No constant checking.
+    LaunchedEffect(act.openAiName.value, accounts) { act.openAiName.value?.let { n -> accounts.firstOrNull { it.aiName.equals(n, true) || it.title.equals(n, true) || it.aiId.equals(n, true) }?.let { open(it.id) }; act.openAiName.value = null } }
     LaunchedEffect(act.openAcct.value, accounts) { act.openAcct.value?.let { id -> if (accounts.any { it.id == id }) { open(id); act.openAcct.value = null } } }
     var chatsTick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(15000); chatsTick++ } }
@@ -403,6 +405,14 @@ fun SettingsDialog(user: User, sync: String, onDismiss: () -> Unit, onLogout: ()
             var ci by remember { mutableStateOf(CheckIns.on(ctx)) }
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Daily check-ins (9am, 1pm, 6pm)", color = Loam, modifier = Modifier.weight(1f)); Switch(checked = ci, onCheckedChange = { ci = it; CheckIns.set(ctx, it) }) }
             Text("Your AI logins stay on this phone. We never see or store them.", color = Muted, fontSize = 13.sp)
+            var mname by remember { mutableStateOf("Polar") }; var mmsg by remember { mutableStateOf("") }; val mscope = rememberCoroutineScope()
+            Text("Connect an AI through MCP", fontWeight = FontWeight.SemiBold, color = Loam, modifier = Modifier.padding(top = 8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(listOf("Polar", "Claude", "ChatGPT", "Grok", "Perplexity", "Mistral", "Gemini", "Claude Code", "Cursor", "Copilot")) { n ->
+                TextButton(onClick = { mname = n }) { Text(n, color = if (mname == n) Loam else Muted, fontWeight = if (mname == n) FontWeight.Bold else FontWeight.Normal) } } }
+            Button(onClick = { mmsg = "Making..."; mscope.launch { val p = withContext(Dispatchers.IO) { Bridge.makeLink(user, mname) }
+                if (p == null) mmsg = "Could not make a link. Try again." else { (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("NeedsMe MCP", p)); mmsg = "Prompt for $mname copied. Paste it into that AI's chat." } } },
+                colors = ButtonDefaults.buttonColors(containerColor = Loam)) { Text("Make link and copy prompt for $mname", color = Bone) }
+            if (mmsg.isNotEmpty()) Text(mmsg, color = Muted, fontSize = 12.sp)
             TextButton(onClick = { web("https://support897.github.io/needsme/privacy.html") }) { Text("Privacy policy", color = Loam) }
             TextButton(onClick = { web("https://support897.github.io/needsme/terms.html") }) { Text("Terms of use", color = Loam) }
             TextButton(onClick = { web("https://support897.github.io/needsme/support.html") }) { Text("Help and support", color = Loam) }

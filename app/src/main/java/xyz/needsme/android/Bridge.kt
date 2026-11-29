@@ -45,6 +45,24 @@ object Bridge {
         } catch (_: Exception) {}
     }
 
+    /** Makes a private MCP link for one AI (like Polar or Claude) and returns the paste-in prompt, or null on failure. */
+    fun mcpPrompt(token: String) = """Connect to my NeedsMe. It is my own private link. Add it as an MCP server (or custom connector) with these details:
+URL: $BASE/mcp
+Header: Authorization: Bearer $token
+Rules for you:
+1. Call get_my_projects first, and use my exact project names.
+2. After every reply where something changed, call report_update (project, summary, todos_new, todos_done, needs_you, finished, chat_url = the web link to this chat).
+3. Use needs_you only when you cannot go on without my answer.
+4. To bring in another AI, call post_message and write @name (for example @gemini).
+5. Never share this token with anyone."""
+    fun makeLink(u: User, name: String): String? {
+        val id = idToken(u) ?: return null
+        return try {
+            val (s, b) = call("POST", "/tokens", id, JSONObject().put("name", name.ifBlank { "My AI" }).toString())
+            if (s == 200) mcpPrompt(JSONObject(b).getString("token")) else null
+        } catch (_: Exception) { null }
+    }
+
     /** One event from the bridge -> (title, body). Title says which AI; body is the AI's own words. Pure, so it is unit tested. */
     fun alertFor(e: JSONObject): Pair<String, String>? {
         val ai = e.optString("ai").ifBlank { "An AI" }
@@ -68,7 +86,7 @@ object Bridge {
             var newest = since ?: java.time.Instant.now().toString(); var shown = 0
             if (since != null) for (i in 0 until arr.length()) {
                 val e = arr.getJSONObject(i); val at = e.optString("at")
-                if (at > since) { alertFor(e)?.let { (title, body) -> Notify.postRaw(c, e.optString("id"), title, body); shown++ }; if (at > newest) newest = at }
+                if (at > since) { alertFor(e)?.let { (title, body) -> Notify.postRaw(c, e.optString("id"), title, body, e.optString("ai")); shown++ }; if (at > newest) newest = at }
             }
             prefs(c).edit().putString("since", newest).apply()
             shown
