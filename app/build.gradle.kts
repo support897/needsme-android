@@ -9,8 +9,8 @@ android {
         applicationId = "xyz.needsme.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 290
-        versionName = "2.9.0"
+        versionCode = 291
+        versionName = "2.9.1"
     }
     signingConfigs {
         create("release") {
